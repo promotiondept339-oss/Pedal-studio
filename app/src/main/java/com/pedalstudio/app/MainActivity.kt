@@ -60,6 +60,12 @@ class MainActivity : Activity() {
                 o.put("vendorId", d.vendorId); o.put("productId", d.productId)
                 o.put("manufacturer", d.manufacturerName ?: "")
                 o.put("midi", midi != null); o.put("connected", links.containsKey(d.deviceName))
+                val interfaces = JSONArray()
+                for (i in 0 until d.interfaceCount) {
+                    val x = d.getInterface(i)
+                    interfaces.put("if$i class=${x.interfaceClass}/sub=${x.interfaceSubclass}/proto=${x.interfaceProtocol}, endpoints=${x.endpointCount}")
+                }
+                o.put("interfaces", interfaces)
                 arr.put(o)
             }
             return arr.toString()
