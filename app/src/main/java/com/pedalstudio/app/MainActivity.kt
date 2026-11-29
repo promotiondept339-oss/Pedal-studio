@@ -131,9 +131,9 @@ class MainActivity : Activity() {
             while (p + 3 < n) {
                 val cin = buf[p].toInt() and 0x0f
                 val count = when (cin) { 0x2,0x6,0xC,0xD -> 2; 0x5,0xF -> 1; else -> 3 }
-                val data = (1..count).map { buf[p+it].toInt() and 255 }
+                val data = ByteArray(count) { buf[p+1+it] }
                 if (cin == 0x4 || cin == 0x5 || cin == 0x6 || cin == 0x7) {
-                    data.forEach { sysex.write(it) }
+                    data.forEach { sysex.write(it.toInt() and 255) }
                     if (cin in 0x5..0x7) { dispatchMidi(l.device.deviceName, sysex.toByteArray()); sysex.reset() }
                 } else dispatchMidi(l.device.deviceName, data.toByteArray())
                 p += 4
