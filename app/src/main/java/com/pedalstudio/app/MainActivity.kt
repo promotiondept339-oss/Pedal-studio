@@ -19,6 +19,7 @@ class MainActivity : Activity() {
     private val actionUsbPermission = "com.pedalstudio.app.USB_PERMISSION"
     private data class Link(val device: UsbDevice, val connection: UsbDeviceConnection, val out: UsbEndpoint, val input: UsbEndpoint, val intf: UsbInterface, @Volatile var running: Boolean = true)
     private val links = ConcurrentHashMap<String, Link>()
+    private val openErrors = ConcurrentHashMap<String, String>()
 
     private val permissionReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -28,7 +29,8 @@ class MainActivity : Activity() {
             if (device != null && granted) openDevice(device)
             val name = device?.deviceName ?: ""
             val ok = device != null && links.containsKey(device.deviceName)
-            runOnUiThread { web.evaluateJavascript("window.onUsbMidiPermission && window.onUsbMidiPermission(${JSONObject.quote(name)}, $ok)", null) }
+            val reason = if (ok) "" else device?.let { openErrors[it.deviceName] ?: "USB permission denied" } ?: "USB device unavailable"
+            runOnUiThread { web.evaluateJavascript("window.onUsbMidiPermission && window.onUsbMidiPermission(${JSONObject.quote(name)}, $ok, ${JSONObject.quote(reason)})", null) }
         }
     }
 
@@ -67,7 +69,7 @@ class MainActivity : Activity() {
             if (links.containsKey(deviceName)) return "Already connected"
             if (usb.hasPermission(d)) {
                 val ok = openDevice(d)
-                return if (ok) "Connected" else "Could not open USB-MIDI interface"
+                return if (ok) "Connected" else "Cannot open MIDI: ${openErrors[deviceName] ?: "unknown USB error"}"
             }
             val intent = Intent(actionUsbPermission).setPackage(packageName)
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
@@ -97,7 +99,16 @@ class MainActivity : Activity() {
 
     private fun openDevice(d: UsbDevice): Boolean {
         if (links.containsKey(d.deviceName)) return true
-        val intf = findMidiInterface(d) ?: return false
+        openErrors.remove(d.deviceName)
+        val intf = findMidiInterface(d)
+        if (intf == null) {
+            val details = (0 until d.interfaceCount).joinToString("; ") { i ->
+                val x = d.getInterface(i)
+                "if$i class=${x.interfaceClass}/sub=${x.interfaceSubclass}/proto=${x.interfaceProtocol} endpoints=${x.endpointCount}"
+            }
+            openErrors[d.deviceName] = "No USB-MIDI 1.0 interface (class 1, subclass 3). ${details.ifEmpty { "Device exposes no interfaces" }}"
+            return false
+        }
         var out: UsbEndpoint? = null; var input: UsbEndpoint? = null
         for (i in 0 until intf.endpointCount) {
             val ep = intf.getEndpoint(i)
@@ -105,9 +116,17 @@ class MainActivity : Activity() {
                 if (ep.direction == UsbConstants.USB_DIR_OUT) out = ep else input = ep
             }
         }
-        if (out == null || input == null) return false
-        val conn = usb.openDevice(d) ?: return false
-        if (!conn.claimInterface(intf, true)) { conn.close(); return false }
+        if (out == null || input == null) {
+            val eps = (0 until intf.endpointCount).joinToString("; ") { i ->
+                val ep = intf.getEndpoint(i)
+                "ep$i type=${ep.type} dir=${ep.direction} maxPacket=${ep.maxPacketSize}"
+            }
+            openErrors[d.deviceName] = "MIDI interface found, but bulk IN and OUT endpoints are required. ${eps.ifEmpty { "No endpoints" }}"
+            return false
+        }
+        val conn = usb.openDevice(d)
+        if (conn == null) { openErrors[d.deviceName] = "Android UsbManager.openDevice returned null. Reconnect, grant permission, and check OTG power."; return false }
+        if (!conn.claimInterface(intf, true)) { conn.close(); openErrors[d.deviceName] = "Android could not claim MIDI interface ${intf.id}. Another app may be using it."; return false }
         val link = Link(d, conn, out!!, input!!, intf)
         links[d.deviceName] = link
         thread(name = "usb-midi-${d.deviceId}") { readLoop(link) }
