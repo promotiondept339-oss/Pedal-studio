@@ -135,7 +135,7 @@ class MainActivity : Activity() {
                 if (cin == 0x4 || cin == 0x5 || cin == 0x6 || cin == 0x7) {
                     data.forEach { sysex.write(it.toInt() and 255) }
                     if (cin in 0x5..0x7) { dispatchMidi(l.device.deviceName, sysex.toByteArray()); sysex.reset() }
-                } else dispatchMidi(l.device.deviceName, data.toByteArray())
+                } else dispatchMidi(l.device.deviceName, data)
                 p += 4
             }
         }
