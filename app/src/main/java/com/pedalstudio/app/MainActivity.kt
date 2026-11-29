@@ -150,14 +150,20 @@ class MainActivity : Activity() {
     private fun toUsbMidiPackets(data: ByteArray): ByteArray {
         val out = ByteArrayOutputStream()
         var i = 0
+        var inSysex = false
         while (i < data.size) {
             val status = data[i].toInt() and 255
-            if (status == 0xF0) {
-                val take = minOf(3, data.size - i)
-                val ending = (data[i + take - 1].toInt() and 255) == 0xF7
+            if (status == 0xF0) inSysex = true
+            if (inSysex) {
+                var end = -1
+                for (j in i until data.size) if ((data[j].toInt() and 255) == 0xF7) { end = j; break }
+                val take = minOf(3, if (end >= 0) end - i + 1 else data.size - i)
+                val ending = end >= i && end < i + take
                 val cin = if (!ending) 0x4 else when (take) { 1 -> 0x5; 2 -> 0x6; else -> 0x7 }
-                out.write(cin); for (j in 0 until 3) out.write(if (j < take) data[i+j].toInt() and 255 else 0)
+                out.write(cin)
+                for (j in 0 until 3) out.write(if (j < take) data[i+j].toInt() and 255 else 0)
                 i += take
+                if (ending) inSysex = false
             } else {
                 val len = when (status) { in 0x80..0xBF, in 0xE0..0xEF -> 3; in 0xC0..0xDF, 0xF1,0xF3 -> 2; 0xF2 -> 3; else -> 1 }
                 val take = minOf(len, data.size - i)
@@ -172,7 +178,6 @@ class MainActivity : Activity() {
         }
         return out.toByteArray()
     }
-
     override fun onDestroy() {
         links.keys.toList().forEach { closeDevice(it) }
         try { unregisterReceiver(permissionReceiver) } catch (_: Exception) {}
