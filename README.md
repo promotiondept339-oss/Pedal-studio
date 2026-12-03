@@ -1,5 +1,3 @@
 # Pedal Studio
 
-Android pedal editor project for Digitech GNX3000 and Cuvave Cube Baby.
-
-This repository is being initialized. The APK build workflow will be added after the Android project files are in place.
+Android USB-MIDI editor focused on the Digitech GNX3000. Includes GNX3000 MIDI controls and general SysEx send/receive logging. Cube Baby-specific controls and live-memory writing have been removed.
